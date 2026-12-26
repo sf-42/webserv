@@ -51,6 +51,8 @@ int Server::newClientConnection() {
         return 1;
     }
     _clientFds.push_back(clientfd);
+    _pending.erase(clientfd);  // the fd number may have been used by a previous client
+    _rejected.erase(clientfd);
 
 	// retrieves options for a given socket
     int sockType;
@@ -72,7 +74,7 @@ int Server::newClientConnection() {
 
     struct epoll_event event;
     memset(&event, 0, sizeof(event));
-    event.events = EPOLLIN | EPOLLET;
+    event.events = EPOLLIN;
     event.data.fd = clientfd;
 
 	// register clientfd with epoll 
@@ -104,61 +106,94 @@ void Server::addToEpoll(int epollfd) {
     }
 }
 
-void Server::handleClientRequest(int clientfd) {
-    char buffer[4096];
-    int bytes_read = read(clientfd, buffer, sizeof(buffer) - 1);
+// Forget everything about a client, then close its socket.
+void Server::dropClient(int clientfd) {
+	std::vector<int>::iterator it = std::find(_clientFds.begin(), _clientFds.end(), clientfd);
+	if (it != _clientFds.end())
+		_clientFds.erase(it);
+	_pending.erase(clientfd);
+	_rejected.erase(clientfd);
+	close(clientfd);
+	std::cout << "[INFO] Client disconnected, fd: " << clientfd << std::endl;
+}
 
-	// check if the client is disconnected
-    if (bytes_read <= 0) {
-		std::cout << "[INFO] Client disconnected, fd: " << clientfd << std::endl;
-		
-		std::vector<int>::iterator it = std::find(_clientFds.begin(), _clientFds.end(), clientfd);
-		if (it != _clientFds.end()) {
-			_clientFds.erase(it);
-			std::cout << "[INFO] Client fd " << clientfd << " removed from the list." << std::endl;
-		} else {
-			std::cout << "[INFO] Client fd " << clientfd << " not found in the list." << std::endl;
-		}
-
-		close(clientfd);
-		return;
-	}
-
-	// =========== IF THE CLIENT IS CONNECTED ===========
-    buffer[bytes_read] = '\0';
-    Request req;
-    if (req.parseHeader(buffer)) {
-        return ;
-	}
-
-	std::cout << "[INFO] Request recevied / " << req.getMethod() << " " << req.getLocation() << " (" << req.getVersionHttp() << ")" << std::endl;
-	std::cout << "  ↳ Body size : (" << req.getContentLength() << ")" << std::endl;
-	
-	// Manage Client body size max
-	if (req.getContentLength() > _config.getClientMaxBody()) {
-		std::cerr << "[ERROR] Body too large, max allowed: " << _config.getClientMaxBody() << " bytes." << std::endl;
-		std::string response = generateErrorPage(413);
-		if (send(clientfd, response.c_str(), response.length(), 0) <= 0)
-		{
-			std::cerr << "[ERROR] Failed to send data to client. " << std::endl;
-			close(clientfd);
-			return ;
-		}
+// Answer with an error and stop reading requests from this client.
+// The rest of what it sends is ignored until it disconnects: closing right away
+// could destroy the response before the client has read it.
+void Server::rejectClient(int clientfd, int errorCode) {
+	std::string response = generateErrorPage(errorCode);
+	_pending.erase(clientfd);
+	if (send(clientfd, response.c_str(), response.length(), 0) <= 0) {
+		std::cerr << "[ERROR] Failed to send data to client. " << std::endl;
+		dropClient(clientfd);
 		return ;
 	}
+	_rejected.insert(clientfd);
+	shutdown(clientfd, SHUT_WR);
+}
 
-	// read the entire body
-	if (req.getContentLength() > 0) {
-		std::string body = req.readFullRequest(clientfd, req.getContentLength(), bytes_read, buffer);
-		req.setBody(body);
+// Called each time epoll reports data. A request can arrive in several pieces:
+// they are kept in _pending until the headers and the whole body are there.
+void Server::handleClientRequest(int clientfd) {
+	char buffer[4096];
+	int bytes_read = read(clientfd, buffer, sizeof(buffer));
+
+	if (bytes_read <= 0) {
+		dropClient(clientfd);
+		return ;
 	}
+	if (_rejected.count(clientfd))
+		return ;
+	_pending[clientfd].append(buffer, bytes_read);
+
+	// One read can also complete several requests
+	while (_pending.count(clientfd)) {
+		std::string& data = _pending[clientfd];
+
+		size_t headerEnd = data.find("\r\n\r\n");
+		if (headerEnd == std::string::npos) {
+			if (data.length() > MAX_HEADER_SIZE)
+				rejectClient(clientfd, 400);
+			return ;
+		}
+		headerEnd += 4;
+
+		Request req;
+		req.parseHeader(data.substr(0, headerEnd));
+
+		if (req.getContentLength() < 0) {
+			rejectClient(clientfd, 400);
+			return ;
+		}
+		if (req.getContentLength() > _config.getClientMaxBody()) {
+			std::cerr << "[ERROR] Body too large, max allowed: " << _config.getClientMaxBody() << " bytes." << std::endl;
+			rejectClient(clientfd, 413);
+			return ;
+		}
+
+		size_t requestSize = headerEnd + req.getContentLength();
+		if (data.length() < requestSize)
+			return ; // wait for the rest of the body
+
+		req.setBody(data.substr(headerEnd, req.getContentLength()));
+		data.erase(0, requestSize);
+		if (data.empty())
+			_pending.erase(clientfd);
+
+		processRequest(clientfd, req);
+	}
+}
+
+void Server::processRequest(int clientfd, Request& req) {
+	std::cout << "[INFO] Request recevied / " << req.getMethod() << " " << req.getLocation() << " (" << req.getVersionHttp() << ")" << std::endl;
+	std::cout << "  ↳ Body size : (" << req.getContentLength() << ")" << std::endl;
 
 	// Request management: standard request / CGI
     if (req.getLocation().find("/cgi-bin/") != std::string::npos) {
 		t_location temploc = findLocation("/cgi-bin/", clientfd);
 		std::string fullCgiPath = temploc.location + temploc.index;
 		if (req.getLocation() == fullCgiPath && fileExists(req.getLocation()))
-        	handleCGIRequest(clientfd, req, req.getBody().c_str(), req.getContentLength());
+        	handleCGIRequest(clientfd, req, req.getBody().data(), req.getContentLength());
 		else {
 			std::cerr << "[ERROR] " << req.getLocation() << " can't be finded." << std::endl;
 			std::string response = generateErrorPage(404);

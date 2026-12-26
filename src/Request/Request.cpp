@@ -86,35 +86,6 @@ void Request::setBody(const std::string& body) {
 
 // ========== FUNCTIONS ==========
 
-std::string Request::readFullRequest(int clientfd, int contentLength, int firstBytesRead, char firstBuffer[]) {
-    std::string body;
-    body.append(firstBuffer, firstBytesRead);
-
-    int totalBytesRead = firstBytesRead;
-    char buffer[4096];
-
-    while (totalBytesRead < contentLength) {
-        int bytesRead = read(clientfd, buffer, sizeof(buffer));
-
-        if (bytesRead < 0) {
-            std::cerr << "read failed" << std::endl;
-			body = "";
-            break;
-        }
-        if (bytesRead == 0) {
-            std::cerr << "Connection closed before full read" << std::endl;
-			body = "";
-            break;
-        }
-
-        body.append(buffer, bytesRead);
-        totalBytesRead += bytesRead;
-    }
-
-    _contentLength = totalBytesRead;
-    return body;
-}
-
 void Request::setupValues(std::string key, std::string value) {
 	if (key == "Host")
 		setHost(value);
@@ -129,56 +100,50 @@ void Request::setupValues(std::string key, std::string value) {
 }
 
 
-int Request::parseHeader(char buffer[]) {
-    std::string buff = buffer;
+int Request::parseHeader(const std::string& header) {
     std::string line;
-    std::istringstream stream(buff);
+    std::istringstream stream(header);
     bool firstLine = true;
 
     _contentLength = 0;
     _statusCode = 0;
 
     // Lire l'en-tête HTTP
-    bool isBody = false;
-    std::stringstream bodyStream;
-    
     while (std::getline(stream, line)) {
-        if (line == "\r") {
-            isBody = true;
-            continue;
-        }
+        if (line == "\r")
+            break;
 
-        if (isBody) {
-            bodyStream << line << "\n";
-        } else {
-            if (firstLine) {
-                std::stringstream firstLineStream(line);
-                firstLineStream >> _method >> _location >> _versionHttp;
+        if (firstLine) {
+            std::stringstream firstLineStream(line);
+            firstLineStream >> _method >> _location >> _versionHttp;
 
-                size_t queryPos = _location.find('?');
-                if (queryPos != std::string::npos) {
-                    _queryString = _location.substr(queryPos + 1);
-                    _location = _location.substr(0, queryPos);
-                } else {
-                    _queryString = "";
-                }
-                firstLine = false;
+            size_t queryPos = _location.find('?');
+            if (queryPos != std::string::npos) {
+                _queryString = _location.substr(queryPos + 1);
+                _location = _location.substr(0, queryPos);
             } else {
-                size_t colonPos = line.find(':');
-                if (colonPos != std::string::npos) {
-                    std::string key = line.substr(0, colonPos);
-                    std::string value = line.substr(colonPos + 1);
+                _queryString = "";
+            }
+            firstLine = false;
+        } else {
+            size_t colonPos = line.find(':');
+            if (colonPos != std::string::npos) {
+                std::string key = line.substr(0, colonPos);
+                std::string value = line.substr(colonPos + 1);
 
-                    size_t start = key.find_first_not_of(" \t");
-                    size_t end = key.find_last_not_of(" \t");
-                    key = key.substr(start, end - start + 1);
+                size_t start = key.find_first_not_of(" \t");
+                size_t end = key.find_last_not_of(" \t");
+                if (start == std::string::npos)
+                    continue; // no header name: ignore the line
+                key = key.substr(start, end - start + 1);
 
-                    start = value.find_first_not_of(" \t");
-                    end = value.find_last_not_of(" \t");
-                    value = value.substr(start, end - start + 1);
+                start = value.find_first_not_of(" \t");
+                end = value.find_last_not_of(" \t");
+                if (start == std::string::npos)
+                    continue;
+                value = value.substr(start, end - start + 1);
 
-                    setupValues(key, value);
-                }
+                setupValues(key, value);
             }
         }
     }

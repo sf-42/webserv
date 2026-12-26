@@ -6,6 +6,7 @@
 #include "../ConfigParser/ConfigParser.hpp"
 
 #define TIMEOUT 5
+#define MAX_HEADER_SIZE 16384
 
 class Server {
 	private:
@@ -20,7 +21,9 @@ class Server {
 		int 				_epollfd;
 		struct epoll_event 	event;
 
-		std::vector<int> 	_clientFds;
+		std::vector<int> 			_clientFds;
+		std::map<int, std::string>	_pending;	// data received, request not complete yet
+		std::set<int>				_rejected;	// clients whose data is now ignored
 
 	public:
 		Server(Parser config);
@@ -49,6 +52,9 @@ class Server {
 		t_location 	findLocation(std::string loc, int clientfd);
 		
 		void 		handleClientRequest(int clientfd);
+		void 		processRequest(int clientfd, Request& req);
+		void 		rejectClient(int clientfd, int errorCode);
+		void 		dropClient(int clientfd);
 
 		// Server
 		void				handleRegularRequest(int clientfd, Request& req);

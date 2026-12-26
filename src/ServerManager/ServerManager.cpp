@@ -41,6 +41,7 @@ void ServerManager::run() {
     std::cout << "[INFO] Starting all servers..." << std::endl << std::endl;
 
 	signal(SIGINT, signalHandler);
+	signal(SIGPIPE, SIG_IGN); // a client or a CGI that stops reading must not kill the server
 
 	size_t servIndex = 1;
     for (std::map<int, Parser>::iterator it = _config.begin(); it != _config.end(); ++it) {

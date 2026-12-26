@@ -26,7 +26,7 @@ class Request {
 	public:
 		Request();
 
-		int parseHeader(char buffer[]);
+		int parseHeader(const std::string& header);
 		void setupValues(std::string key, std::string value);
 
 		void setHost(std::string value);
@@ -50,7 +50,6 @@ class Request {
 		std::string getBody();
 		std::string getQueryString() const;
 		
-		std::string readFullRequest(int clientfd, int contentLength, int firstBytesRead, char firstBuffer[]);
 
 };
 
