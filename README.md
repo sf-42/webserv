@@ -5,6 +5,8 @@
 bloquantes, multiplexing avec `epoll`, parsing HTTP, routage par configuration,
 fichiers statiques, pages d'erreur et exécution de scripts CGI.
 
+Projet réalisé à deux par `fsulvac` ([sf-42](https://github.com/sf-42)) et `mguy`, à 42 Lyon.
+
 Le but n'est pas d'utiliser une librairie web moderne, mais de construire les
 couches importantes du backend à la main.
 
