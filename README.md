@@ -10,7 +10,6 @@ couches importantes du backend à la main.
 
 ## Sommaire
 
-- [Aperçu du site](#aperçu-du-site)
 - [Fonctionnalités](#fonctionnalités)
 - [Architecture](#architecture)
 - [Cycle d'une requête](#cycle-dune-requête)
@@ -20,32 +19,6 @@ couches importantes du backend à la main.
 - [Routes de démonstration](#routes-de-démonstration)
 - [Makefile](#makefile)
 - [Structure](#structure)
-
-## Aperçu du site
-
-### Page d'accueil
-
-<p align="center">
-
-</p>
-
-### Gestion des fichiers
-
-<p align="center">
-
-</p>
-
-### Upload
-
-<p align="center">
-
-</p>
-
-### Erreurs personnalisées
-
-<p align="center">
-
-</p>
 
 ## Fonctionnalités
 
