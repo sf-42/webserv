@@ -59,12 +59,7 @@ void Server::handleCGIRequest(int clientfd, Request& req, const char* buffer, in
         response += "Content-Type: text/html\r\n";
         response += "Content-Length: 21\r\n\r\n";
         response += "<h1>CGI Error</h1>";
-		if (send(clientfd, response.c_str(), response.length(), 0) <= 0)
-		{
-			std::cerr << "[ERROR] Failed to send data to client. " << std::endl;
-			close(clientfd);
-			return ;
-		}
+		sendResponse(clientfd, response);
     }
 }
 
@@ -177,19 +172,7 @@ int Server::executeCGI(int clientfd, std::map<std::string, std::string>& env, co
         std::string response = result.first;
         int exitStatus = result.second;
 
-        // Send response to client
-        size_t totalSent = 0;
-        size_t toSend = response.length();
-        const char* data = response.c_str();
-        while (totalSent < toSend) {
-            ssize_t sent = send(clientfd, data + totalSent, toSend - totalSent, 0);
-            if (sent <= 0) {
-                std::cerr << "[ERROR] send() error in CGI execution.\n";
-                break;
-            }
-            totalSent += sent;
-        }
-
+        sendResponse(clientfd, response);
         return exitStatus;
     }
 	return 0;

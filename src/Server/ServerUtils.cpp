@@ -163,12 +163,7 @@ t_location Server::findLocation(std::string locPath, int clientfd) {
 	if (it1 == loc.end()) {
 		std::cout << "[INFO] location can't be finded." << std::endl;
 		std::string response = generateErrorPage(404);
-		if (send(clientfd, response.c_str(), response.length(), 0) <= 0)
-		{
-			std::cerr << "[ERROR] Failed to send data to client. " << std::endl;
-			close(clientfd);
-			return tempLoc;
-		}
+		sendResponse(clientfd, response);
 	}
 	return tempLoc;
 }

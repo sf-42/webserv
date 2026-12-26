@@ -2,6 +2,7 @@
 #define INCLUDES_HPP
 
 #include <iostream>
+#include <stdint.h>
 #include <sstream>
 #include <map>
 #include <set>

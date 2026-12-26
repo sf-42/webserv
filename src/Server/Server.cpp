@@ -52,6 +52,7 @@ int Server::newClientConnection() {
     }
     _clientFds.push_back(clientfd);
     _pending.erase(clientfd);  // the fd number may have been used by a previous client
+    _outgoing.erase(clientfd);
     _rejected.erase(clientfd);
 
 	// retrieves options for a given socket
@@ -112,6 +113,7 @@ void Server::dropClient(int clientfd) {
 	if (it != _clientFds.end())
 		_clientFds.erase(it);
 	_pending.erase(clientfd);
+	_outgoing.erase(clientfd);
 	_rejected.erase(clientfd);
 	close(clientfd);
 	std::cout << "[INFO] Client disconnected, fd: " << clientfd << std::endl;
@@ -123,13 +125,54 @@ void Server::dropClient(int clientfd) {
 void Server::rejectClient(int clientfd, int errorCode) {
 	std::string response = generateErrorPage(errorCode);
 	_pending.erase(clientfd);
-	if (send(clientfd, response.c_str(), response.length(), 0) <= 0) {
+	_rejected.insert(clientfd);
+	sendResponse(clientfd, response);
+}
+
+// Choose what epoll must watch for this client.
+void Server::watchClient(int clientfd, uint32_t events) {
+	struct epoll_event ev;
+	memset(&ev, 0, sizeof(ev));
+	ev.events = events;
+	ev.data.fd = clientfd;
+	if (epoll_ctl(_epollfd, EPOLL_CTL_MOD, clientfd, &ev) == -1)
+		std::cerr << "[ERROR] Epoll_ctl failed: (fd: " << clientfd << ")" << std::endl;
+}
+
+// Queue a response. It is sent piece by piece, each time epoll reports that the
+// client can receive more. Until then we read nothing more from this client.
+void Server::sendResponse(int clientfd, const std::string& response) {
+	if (response.empty())
+		return ;
+	_outgoing[clientfd].append(response);
+	watchClient(clientfd, EPOLLOUT);
+}
+
+bool Server::hasOutgoing(int clientfd) {
+	return _outgoing.count(clientfd) != 0;
+}
+
+// Called each time epoll reports that the client can receive data.
+void Server::handleClientWrite(int clientfd) {
+	std::string& data = _outgoing[clientfd];
+	ssize_t sent = send(clientfd, data.data(), data.length(), 0);
+
+	if (sent <= 0) {
 		std::cerr << "[ERROR] Failed to send data to client. " << std::endl;
 		dropClient(clientfd);
 		return ;
 	}
-	_rejected.insert(clientfd);
-	shutdown(clientfd, SHUT_WR);
+	data.erase(0, sent);
+	if (!data.empty())
+		return ;
+
+	_outgoing.erase(clientfd);
+	if (_rejected.count(clientfd))
+		shutdown(clientfd, SHUT_WR);
+	else
+		processPending(clientfd); // requests received along with the previous one
+	if (!hasOutgoing(clientfd))
+		watchClient(clientfd, EPOLLIN);
 }
 
 // Called each time epoll reports data. A request can arrive in several pieces:
@@ -145,9 +188,12 @@ void Server::handleClientRequest(int clientfd) {
 	if (_rejected.count(clientfd))
 		return ;
 	_pending[clientfd].append(buffer, bytes_read);
+	processPending(clientfd);
+}
 
-	// One read can also complete several requests
-	while (_pending.count(clientfd)) {
+// Handle the complete requests, one at a time: the next one waits for the response to leave.
+void Server::processPending(int clientfd) {
+	while (_pending.count(clientfd) && !hasOutgoing(clientfd)) {
 		std::string& data = _pending[clientfd];
 
 		size_t headerEnd = data.find("\r\n\r\n");
@@ -197,12 +243,7 @@ void Server::processRequest(int clientfd, Request& req) {
 		else {
 			std::cerr << "[ERROR] " << req.getLocation() << " can't be finded." << std::endl;
 			std::string response = generateErrorPage(404);
-            if (send(clientfd, response.c_str(), response.length(), 0) <= 0)
-            {
-                std::cerr << "[ERROR] Failed to send data to client. " << std::endl;
-                close(clientfd);
-                return ;
-            }
+            sendResponse(clientfd, response);
 		}
     } else {
         handleRegularRequest(clientfd, req);
@@ -293,24 +334,14 @@ void Server::handleRegularRequest(int clientfd, Request& req) {
 
     if (location.location.empty()) {
         response = generateErrorPage(404);
-        if (send(clientfd, response.c_str(), response.length(), 0) <= 0)
-        {
-            std::cerr << "[ERROR] Failed to send data to client. " << std::endl;
-            close(clientfd);
-            return ;
-        }
+        sendResponse(clientfd, response);
         return;
     }
 
     // Check if the method is allowed
     if (!isMethodAllowed(method, location)) {
         response = generateErrorPage(405);
-		if (send(clientfd, response.c_str(), response.length(), 0) <= 0)
-		{
-			std::cerr << "[ERROR] Failed to send data to client. " << std::endl;
-			close(clientfd);
-			return ;
-		}
+		sendResponse(clientfd, response);
         return;
     }
 
@@ -328,12 +359,7 @@ void Server::handleRegularRequest(int clientfd, Request& req) {
         response = generateErrorPage(501);
     }
 
-    if (send(clientfd, response.c_str(), response.length(), 0) <= 0)
-    {
-        std::cerr << "[ERROR] Failed to send data to client. " << std::endl;
-        close(clientfd);
-        return ;
-    }
+    sendResponse(clientfd, response);
 }
 
 

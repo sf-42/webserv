@@ -23,6 +23,7 @@ class Server {
 
 		std::vector<int> 			_clientFds;
 		std::map<int, std::string>	_pending;	// data received, request not complete yet
+		std::map<int, std::string>	_outgoing;	// responses waiting to be sent
 		std::set<int>				_rejected;	// clients whose data is now ignored
 
 	public:
@@ -52,6 +53,11 @@ class Server {
 		t_location 	findLocation(std::string loc, int clientfd);
 		
 		void 		handleClientRequest(int clientfd);
+		void 		handleClientWrite(int clientfd);
+		bool 		hasOutgoing(int clientfd);
+		void 		sendResponse(int clientfd, const std::string& response);
+		void 		watchClient(int clientfd, uint32_t events);
+		void 		processPending(int clientfd);
 		void 		processRequest(int clientfd, Request& req);
 		void 		rejectClient(int clientfd, int errorCode);
 		void 		dropClient(int clientfd);

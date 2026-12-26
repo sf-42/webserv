@@ -81,7 +81,10 @@ void ServerManager::run() {
 
 			for (size_t j = 0; j < _servers.size(); j++) {
 				if (_servers[j].isClientFd(fd)) {
-					_servers[j].handleClientRequest(fd);
+					if (_servers[j].hasOutgoing(fd))
+						_servers[j].handleClientWrite(fd);
+					else
+						_servers[j].handleClientRequest(fd);
 					goto next_event;
 				}
 			}
