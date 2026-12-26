@@ -10,6 +10,7 @@ couches importantes du backend à la main.
 
 ## Sommaire
 
+- [Aperçu du site](#aperçu-du-site)
 - [Fonctionnalités](#fonctionnalités)
 - [Architecture](#architecture)
 - [Cycle d'une requête](#cycle-dune-requête)
@@ -19,6 +20,16 @@ couches importantes du backend à la main.
 - [Routes de démonstration](#routes-de-démonstration)
 - [Makefile](#makefile)
 - [Structure](#structure)
+
+## Aperçu du site
+
+| Gestion des fichiers | Envoi d'un fichier |
+| --- | --- |
+| ![Page d'accueil avec la liste des fichiers](docs/images/01-accueil.png) | ![Message de succès après l'envoi de rapport-42.txt](docs/images/02-upload.png) |
+
+| Page d'erreur personnalisée |
+| --- |
+| ![Page d'erreur 404](docs/images/03-erreur-404.png) |
 
 ## Fonctionnalités
 
